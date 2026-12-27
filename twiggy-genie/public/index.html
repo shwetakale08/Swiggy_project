@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Genie by Twiggy</title>
+<style>
+:root{--bg:#fbf7ef;--ink:#21301f;--leaf:#2f6b3a;--chilli:#c8371f;--line:#ddd5c4;--card:#fff}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+button,input,select{font:inherit;padding:.6rem .8rem;border:1px solid var(--line);border-radius:8px;background:#fff;color:inherit}
+button{cursor:pointer}button.main{background:var(--leaf);color:#fff;border-color:var(--leaf)}
+:focus-visible{outline:3px solid var(--chilli);outline-offset:2px}
+#auth{max-width:420px;margin:6vh auto;padding:1.5rem}#auth form{display:grid;gap:.7rem}
+#app{display:grid;grid-template-columns:1fr 320px;height:100dvh}
+main{display:flex;flex-direction:column;min-height:0}header{display:flex;gap:.5rem;align-items:center;padding:.7rem 1rem;border-bottom:1px solid var(--line)}
+header b{flex:1;color:var(--leaf);font-size:1.2rem}
+#log{flex:1;overflow:auto;padding:1rem;display:flex;flex-direction:column;gap:.6rem}
+.m{max-width:75ch;padding:.6rem .9rem;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.user{align-self:flex-end;background:var(--leaf);color:#fff}.bot{background:var(--card);border:1px solid var(--line)}
+.status{align-self:center;font-size:.9rem;color:var(--chilli)}
+details{font:13px/1.4 ui-monospace,monospace;border-left:3px solid var(--leaf);padding-left:.6rem}details.bad{border-color:var(--chilli)}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#say{display:flex;gap:.5rem;padding:1rem;border-top:1px solid var(--line)}#say input{flex:1;min-width:0}
+aside{border-left:1px solid var(--line);padding:1rem;overflow:auto;background:var(--card)}.row{display:flex;justify-content:space-between;gap:1rem;padding:.35rem 0}
+.over{color:var(--chilli)}#err{color:var(--chilli)}
+@media(max-width:760px){#app{grid-template-columns:1fr;grid-template-rows:1fr auto}aside{border:0;border-top:1px solid var(--line);max-height:30dvh}}
+</style></head><body>
+<section id="auth" hidden><h1>Tell Genie what you're craving</h1>
+<form id="f"><input name="email" type="email" placeholder="Email" aria-label="Email" required>
+<input name="password" type="password" minlength="8" placeholder="Password (8+ characters)" aria-label="Password" required>
+<div id="new" style="display:grid;gap:.7rem"><select name="city" aria-label="City"></select>
+<input name="address" placeholder="Delivery address" aria-label="Address">
+<select name="diet" aria-label="Diet"><option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-vegetarian</option></select>
+<input name="allergens" placeholder="Allergens, separated by commas" aria-label="Allergens">
+<input name="budget" type="number" min="1" value="500" aria-label="Budget in rupees"></div>
+<button class="main" id="go">Create account</button><button type="button" id="flip">I already have an account</button><p id="err" role="alert"></p></form></section>
+<div id="app" hidden><main><header><b>Genie</b><button id="speak" aria-pressed="false">Read aloud: off</button><button id="tok">MCP token</button><button id="out">Log out</button></header>
+<div id="log" aria-live="polite"></div>
+<form id="say"><button type="button" id="mic" aria-label="Speak">🎤</button><input id="msg" placeholder="Something spicy under ₹300 in 30 minutes" aria-label="Message" autocomplete="off"><button class="main" id="send">Send</button></form></main>
+<aside><h2>Your cart</h2><div id="cart"></div><h2>Latest order</h2><div id="order">No orders yet</div></aside></div>
+<script>
+const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const api=async(p,m='GET',b)=>{const r=await fetch('/api'+p,{method:m,headers:{'Content-Type':'application/json'},body:b&&JSON.stringify(b)});const j=await r.json();if(!r.ok)throw Error(j.message);return j};
+let signup=true,speak=false,last='';
+const add=e=>{$('log').append(e);$('log').scrollTop=1e9;return e};
+async function cart(){const c=await api('/cart'),box=$('cart');box.replaceChildren();
+ if(!c.items.length)return box.append('Empty. Ask Genie for something.');
+ box.append(el('b','',c.restaurant_name));
+ for(const i of c.items){const r=el('div','row');r.append(el('span','',`${i.quantity} × ${i.name}`),el('span','','₹'+i.line_total));box.append(r)}
+ const t=el('div','row'+(c.over_budget?' over':''));t.append(el('b','',c.over_budget?`Total (budget ₹${c.budget})`:'Total'),el('b','','₹'+c.total));box.append(t,el('div','',`About ${c.eta_minutes} min`))}
+const order=o=>{$('order').textContent=`${o.restaurant_name}: ${o.status.replaceAll('_',' ').toLowerCase()} (₹${o.total})`};
+async function start(){try{await api('/me')}catch{$('app').hidden=true;$('auth').hidden=false;const cs=await api('/cities');$('f').city.replaceChildren(...cs.map(c=>el('option','',c)));return}
+ $('auth').hidden=true;$('app').hidden=false;cart();const os=await api('/orders');if(os[0])order(os[0]);
+ const es=new EventSource('/api/events');es.addEventListener('order',e=>{const o=JSON.parse(e.data);order(o);add(el('div','status',`${o.restaurant_name}: ${o.status.replaceAll('_',' ').toLowerCase()}`))})}
+$('flip').onclick=()=>{signup=!signup;$('new').hidden=!signup;$('go').textContent=signup?'Create account':'Log in';$('flip').textContent=signup?'I already have an account':'Create a new account'};
+$('f').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target)),b={email:d.email,password:d.password};$('err').textContent='';
+ if(signup)b.profile={city:d.city,address:d.address,diet:d.diet,budget:+d.budget,allergens:d.allergens.split(',').map(s=>s.trim()).filter(Boolean)};
+ try{await api(signup?'/signup':'/login','POST',b);start()}catch(x){$('err').textContent=x.message}};
+$('out').onclick=async()=>{await api('/logout','POST');location.reload()};
+$('tok').onclick=async()=>prompt('Bearer token for your MCP client. Treat it like a password.',(await api('/mcp-token','POST')).token);
+$('speak').onclick=()=>{speak=!speak;$('speak').textContent='Read aloud: '+(speak?'on':'off');$('speak').setAttribute('aria-pressed',speak);if(!speak)speechSynthesis.cancel()};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(!SR)$('mic').hidden=true;else $('mic').onclick=()=>{const r=new SR();r.lang='en-IN';r.onresult=e=>{$('msg').value=e.results[0][0].transcript;$('say').requestSubmit()};r.start()};
+$('say').onsubmit=async e=>{e.preventDefault();const t=$('msg').value.trim();if(!t||$('send').disabled)return;$('msg').value='';$('send').disabled=true;last='';add(el('div','m user',t));
+ let bubble=null;const tools={};
+ const on=(ev,d)=>{if(ev==='text'){bubble??=add(el('div','m bot',''));bubble.textContent+=d;last+=d;$('log').scrollTop=1e9}
+  if(ev==='tool'){bubble=null;const x=tools[d.id]=add(el('details'));x.append(el('summary','',`${d.name} …`),el('pre','',JSON.stringify(d.args,null,1)))}
+  if(ev==='tool_result'){const x=tools[d.id];if(x){x.firstChild.textContent=`${d.name} ${d.ok?'✓':'blocked'}`;x.className=d.ok?'':'bad';x.append(el('pre','',d.summary))}cart()}
+  if(ev==='error')add(el('div','status',d.message))};
+ try{const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:t})});if(!r.ok)throw Error((await r.json()).message);
+  const rd=r.body.pipeThrough(new TextDecoderStream()).getReader();let buf='';
+  for(;;){const{value,done}=await rd.read();if(done)break;buf+=value;let i;while((i=buf.indexOf('\n\n'))>=0){const p=buf.slice(0,i);buf=buf.slice(i+2);on(p.match(/^event: (.*)$/m)[1],JSON.parse(p.match(/^data: (.*)$/m)[1]))}}
+ }catch(x){add(el('div','status',x.message))}
+ $('send').disabled=false;$('msg').focus();cart();if(speak&&last){const s=new SpeechSynthesisUtterance(last);s.lang='en-IN';speechSynthesis.speak(s)}};
+start();
+</script></body></html>
